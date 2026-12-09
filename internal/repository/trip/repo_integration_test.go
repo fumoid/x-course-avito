@@ -439,3 +439,45 @@ func TestRepository_ListStaleKeyset(t *testing.T) {
 		t.Fatalf("got %d stale trips, want at least %d", len(all), n)
 	}
 }
+
+func TestRepository_ProcessedCommands(t *testing.T) {
+	pool := openPool(t)
+	repo := triprepo.New(pool, 3*time.Second)
+	txm := transaction.NewManager(pool, 3*time.Second)
+	ctx := context.Background()
+	entity := newActiveTrip(uuid.New())
+	commandID := uuid.New()
+
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "DELETE FROM processed_commands WHERE command_id = $1", commandID)
+		_, _ = pool.Exec(context.Background(), "DELETE FROM trips WHERE id = $1", entity.ID)
+	})
+
+	err := txm.Do(ctx, func(ctx context.Context) error {
+		if err := repo.Save(ctx, entity); err != nil {
+			return err
+		}
+		if err := repo.LockCommand(ctx, commandID); err != nil {
+			return err
+		}
+		existing, err := repo.FindProcessedCommand(ctx, commandID)
+		if err != nil {
+			return err
+		}
+		if existing != nil {
+			t.Fatal("expected no processed command")
+		}
+		return repo.SaveProcessedCommand(ctx, commandID, entity.ID)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	found, err := repo.FindProcessedCommand(ctx, commandID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found == nil || *found != entity.ID {
+		t.Fatalf("found = %v", found)
+	}
+}

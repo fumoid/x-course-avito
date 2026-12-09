@@ -27,10 +27,14 @@ import (
 )
 
 const (
-	serviceVersion = "lab3"
-	meterName      = "github.com/fumoid/x-course-avito"
-	tracerName     = "github.com/fumoid/x-course-avito"
-	attrResult     = "result"
+	serviceVersion  = "lab4"
+	meterName       = "github.com/fumoid/x-course-avito"
+	tracerName      = "github.com/fumoid/x-course-avito"
+	attrResult      = "result"
+	attrEventType   = "event_type"
+	attrRPCMethod   = "rpc.method"
+	attrRPCStatus   = "rpc.grpc.status_code"
+	attrDestination = "messaging.destination.name"
 )
 
 type Provider struct {
@@ -40,6 +44,8 @@ type Provider struct {
 	TripMetrics    *TripMetrics
 	PositionSaved  *PositionMetrics
 	WorkerMetrics  *WorkerMetrics
+	RPCMetrics     *RPCMetrics
+	BusMetrics     *BusMetrics
 	ActiveRequests metric.Int64UpDownCounter
 	DBDuration     metric.Float64Histogram
 	shutdown       []func(context.Context) error
@@ -108,6 +114,63 @@ func (m *WorkerMetrics) PositionRequestDuration(ctx context.Context, seconds flo
 		return
 	}
 	m.requestDuration.Record(ctx, seconds, metric.WithAttributes(attribute.String(attrResult, result)))
+}
+
+type RPCMetrics struct {
+	serverDuration metric.Float64Histogram
+	clientDuration metric.Float64Histogram
+}
+
+func (m *RPCMetrics) ServerDuration(ctx context.Context, seconds float64, method, status string) {
+	if m == nil || m.serverDuration == nil {
+		return
+	}
+	m.serverDuration.Record(ctx, seconds, metric.WithAttributes(
+		attribute.String(attrRPCMethod, method),
+		attribute.String(attrRPCStatus, status),
+	))
+}
+
+func (m *RPCMetrics) ClientDuration(ctx context.Context, seconds float64, method, status string) {
+	if m == nil || m.clientDuration == nil {
+		return
+	}
+	m.clientDuration.Record(ctx, seconds, metric.WithAttributes(
+		attribute.String(attrRPCMethod, method),
+		attribute.String(attrRPCStatus, status),
+	))
+}
+
+type BusMetrics struct {
+	publishDuration  metric.Float64Histogram
+	eventsPublished  metric.Int64Counter
+	commandsConsumed metric.Int64Counter
+}
+
+func (m *BusMetrics) PublishDuration(ctx context.Context, seconds float64, destination string) {
+	if m == nil || m.publishDuration == nil {
+		return
+	}
+	m.publishDuration.Record(ctx, seconds, metric.WithAttributes(
+		attribute.String(attrDestination, destination),
+	))
+}
+
+func (m *BusMetrics) EventPublished(ctx context.Context, eventType, result string) {
+	if m == nil || m.eventsPublished == nil {
+		return
+	}
+	m.eventsPublished.Add(ctx, 1, metric.WithAttributes(
+		attribute.String(attrEventType, eventType),
+		attribute.String(attrResult, result),
+	))
+}
+
+func (m *BusMetrics) CommandConsumed(ctx context.Context, result string) {
+	if m == nil || m.commandsConsumed == nil {
+		return
+	}
+	m.commandsConsumed.Add(ctx, 1, metric.WithAttributes(attribute.String(attrResult, result)))
 }
 
 func New(ctx context.Context, cfg config.Config) (*Provider, error) {
@@ -238,6 +301,68 @@ func (p *Provider) initInstruments() error {
 		return fmt.Errorf("create db duration histogram: %w", err)
 	}
 	p.DBDuration = dbDuration
+
+	serverDuration, err := p.Meter.Float64Histogram("rpc.server.duration",
+		metric.WithDescription("inbound gRPC call duration"),
+		metric.WithUnit("s"),
+	)
+	if err != nil {
+		return fmt.Errorf("create rpc.server.duration histogram: %w", err)
+	}
+	clientDuration, err := p.Meter.Float64Histogram("rpc.client.duration",
+		metric.WithDescription("outbound gRPC call duration"),
+		metric.WithUnit("s"),
+	)
+	if err != nil {
+		return fmt.Errorf("create rpc.client.duration histogram: %w", err)
+	}
+	p.RPCMetrics = &RPCMetrics{serverDuration: serverDuration, clientDuration: clientDuration}
+
+	publishDuration, err := p.Meter.Float64Histogram("messaging.publish.duration",
+		metric.WithDescription("kafka publish duration"),
+		metric.WithUnit("s"),
+	)
+	if err != nil {
+		return fmt.Errorf("create messaging.publish.duration histogram: %w", err)
+	}
+	eventsPublished, err := p.Meter.Int64Counter("tripgo.events.published",
+		metric.WithDescription("published trip events"),
+		metric.WithUnit("{event}"),
+	)
+	if err != nil {
+		return fmt.Errorf("create events.published counter: %w", err)
+	}
+	commandsConsumed, err := p.Meter.Int64Counter("tripgo.commands.consumed",
+		metric.WithDescription("consumed trip commands"),
+		metric.WithUnit("{command}"),
+	)
+	if err != nil {
+		return fmt.Errorf("create commands.consumed counter: %w", err)
+	}
+	p.BusMetrics = &BusMetrics{
+		publishDuration:  publishDuration,
+		eventsPublished:  eventsPublished,
+		commandsConsumed: commandsConsumed,
+	}
+	return nil
+}
+
+func (p *Provider) RegisterConsumerLag(lag func(context.Context) (int64, error)) error {
+	_, err := p.Meter.Int64ObservableGauge("tripgo.consumer.lag",
+		metric.WithDescription("unconsumed command messages"),
+		metric.WithUnit("{message}"),
+		metric.WithInt64Callback(func(ctx context.Context, observer metric.Int64Observer) error {
+			n, err := lag(ctx)
+			if err != nil {
+				return err
+			}
+			observer.Observe(n)
+			return nil
+		}),
+	)
+	if err != nil {
+		return fmt.Errorf("create consumer.lag gauge: %w", err)
+	}
 	return nil
 }
 

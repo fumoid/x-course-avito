@@ -18,6 +18,12 @@ import (
 
 const driverBusyIndex = "trips_one_active_per_driver_idx"
 
+var errProcessedCommandExists = errors.New("processed command already exists")
+
+func IsProcessedCommandExists(err error) bool {
+	return errors.Is(err, errProcessedCommandExists)
+}
+
 var psql = sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
 
 type Repository struct {
@@ -189,6 +195,14 @@ func (r *Repository) CountActive(ctx context.Context) (int64, error) {
 }
 
 func (r *Repository) LockIdempotencyKey(ctx context.Context, key uuid.UUID) error {
+	return r.lockKey(ctx, key)
+}
+
+func (r *Repository) LockCommand(ctx context.Context, commandID uuid.UUID) error {
+	return r.lockKey(ctx, commandID)
+}
+
+func (r *Repository) lockKey(ctx context.Context, key uuid.UUID) error {
 	ctx, cancel := r.withTimeout(ctx)
 	defer cancel()
 
@@ -200,6 +214,49 @@ func (r *Repository) LockIdempotencyKey(ctx context.Context, key uuid.UUID) erro
 	}
 	if _, err := transaction.Executor(ctx, r.pool).Exec(ctx, query, args...); err != nil {
 		return fmt.Errorf("advisory lock: %w", err)
+	}
+	return nil
+}
+
+func (r *Repository) FindProcessedCommand(ctx context.Context, commandID uuid.UUID) (*uuid.UUID, error) {
+	ctx, cancel := r.withTimeout(ctx)
+	defer cancel()
+
+	query, args, err := psql.Select("trip_id").
+		From("processed_commands").
+		Where(sq.Eq{"command_id": commandID}).
+		ToSql()
+	if err != nil {
+		return nil, fmt.Errorf("build select processed command: %w", err)
+	}
+
+	var tripID uuid.UUID
+	err = transaction.Executor(ctx, r.pool).QueryRow(ctx, query, args...).Scan(&tripID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("select processed command: %w", err)
+	}
+	return &tripID, nil
+}
+
+func (r *Repository) SaveProcessedCommand(ctx context.Context, commandID, tripID uuid.UUID) error {
+	ctx, cancel := r.withTimeout(ctx)
+	defer cancel()
+
+	query, args, err := psql.Insert("processed_commands").
+		Columns("command_id", "trip_id").
+		Values(commandID, tripID).
+		ToSql()
+	if err != nil {
+		return fmt.Errorf("build insert processed command: %w", err)
+	}
+	if _, err := transaction.Executor(ctx, r.pool).Exec(ctx, query, args...); err != nil {
+		if constraintName(err) == "processed_commands_pkey" {
+			return errProcessedCommandExists
+		}
+		return fmt.Errorf("insert processed command: %w", err)
 	}
 	return nil
 }

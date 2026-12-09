@@ -1,7 +1,9 @@
 .env
 .tripgo/
+.gopath/
 
 bin/
+third_party/
 cover.out
 coverage.out
 

@@ -13,5 +13,5 @@ FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /trip-service /trip-service
 
 USER nonroot:nonroot
-EXPOSE 8080
+EXPOSE 8080 9091
 ENTRYPOINT ["/trip-service"]

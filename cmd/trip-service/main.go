@@ -10,6 +10,8 @@ import (
 	"os/signal"
 	"syscall"
 
+	"google.golang.org/grpc"
+
 	"github.com/fumoid/x-course-avito/internal/config"
 	"github.com/fumoid/x-course-avito/internal/container"
 )
@@ -35,28 +37,31 @@ func run() error {
 		return err
 	}
 
-	errCh := make(chan error, 1)
+	errCh := make(chan error, 2)
 	go func() {
 		app.Logger.InfoContext(ctx, "trip-service listening", "addr", cfg.HTTPAddr)
 		errCh <- app.Server.ListenAndServe()
 	}()
+	go func() {
+		app.Logger.InfoContext(ctx, "trip-service grpc listening", "addr", app.GRPC.Addr())
+		errCh <- app.GRPC.Serve()
+	}()
 
 	select {
 	case err := <-errCh:
-		if errors.Is(err, http.ErrServerClosed) {
+		if errors.Is(err, http.ErrServerClosed) || errors.Is(err, grpc.ErrServerStopped) {
 			return nil
 		}
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 		defer cancel()
 		_ = app.Close(shutdownCtx)
-		return fmt.Errorf("serve HTTP: %w", err)
+		return fmt.Errorf("serve: %w", err)
 	case <-ctx.Done():
 		app.Logger.Info("shutdown signal received", "timeout", cfg.ShutdownTimeout.String())
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 		defer cancel()
 
 		var shutdownErr error
-		// 1. HTTP Shutdown: no new requests, in-flight requests finish.
 		if err := app.Server.Shutdown(shutdownCtx); err != nil {
 			app.Logger.ErrorContext(shutdownCtx, "forced shutdown after timeout", "error", err)
 			shutdownErr = fmt.Errorf("graceful HTTP shutdown: %w", err)
@@ -64,7 +69,6 @@ func run() error {
 				shutdownErr = errors.Join(shutdownErr, fmt.Errorf("force close HTTP server: %w", closeErr))
 			}
 		}
-		// 2-4. Stop scanner, drain workers, close Push client, DB pool, telemetry.
 		if err := app.Close(shutdownCtx); err != nil {
 			shutdownErr = errors.Join(shutdownErr, err)
 		}

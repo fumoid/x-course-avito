@@ -52,6 +52,12 @@ linters:
               desc: домен не строит SQL
             - pkg: go.opentelemetry.io/otel
               desc: домен не знает про телеметрию
+            - pkg: google.golang.org/grpc
+              desc: домен не знает про транспорт
+            - pkg: google.golang.org/protobuf
+              desc: домен не зависит от protobuf
+            - pkg: github.com/twmb/franz-go
+              desc: домен не знает про брокер
         usecase:
           files:
             - "**/internal/usecase/**"
@@ -66,6 +72,12 @@ linters:
               desc: usecase не строит SQL
             - pkg: github.com/fumoid/x-course-avito/internal/generated
               desc: usecase не зависит от OpenAPI DTO
+            - pkg: google.golang.org/grpc
+              desc: usecase не знает про транспорт
+            - pkg: google.golang.org/protobuf
+              desc: usecase не зависит от protobuf DTO
+            - pkg: github.com/twmb/franz-go
+              desc: usecase не знает про брокер
         http:
           files:
             - "**/internal/http/**"
@@ -76,6 +88,18 @@ linters:
               desc: транспорт не импортирует инфраструктуру
             - pkg: github.com/jackc/pgx
               desc: транспорт не зависит от драйвера бд
+        grpc:
+          files:
+            - "**/internal/grpc/**"
+          deny:
+            - pkg: github.com/fumoid/x-course-avito/internal/repository
+              desc: транспорт не импортирует репозиторий
+            - pkg: github.com/fumoid/x-course-avito/internal/infra
+              desc: транспорт не импортирует инфраструктуру
+            - pkg: github.com/jackc/pgx
+              desc: транспорт не зависит от драйвера бд
+            - pkg: github.com/twmb/franz-go
+              desc: gRPC-слой не знает про брокер
 
     forbidigo:
       forbid:
@@ -105,7 +129,7 @@ linters:
       - examples$
       - api/
       - gen/
-      - internal/generated$
+      - internal/generated
 
 formatters:
   enable:
@@ -127,4 +151,4 @@ formatters:
       - third_party$
       - builtin$
       - examples$
-      - internal/generated$
+      - internal/generated

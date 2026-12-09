@@ -27,7 +27,16 @@ func TestLoadDefaults(t *testing.T) {
 	t.Setenv("POSITION_QUEUE_SIZE", "")
 	t.Setenv("POSITION_SCAN_BATCH_SIZE", "")
 	t.Setenv("PUSH_HTTP_URL", "")
+	t.Setenv("PUSH_GRPC_ADDR", "")
 	t.Setenv("PUSH_REQUEST_TIMEOUT", "")
+	t.Setenv("GRPC_ADDR", "")
+	t.Setenv("BROKER_BROKERS", "")
+	t.Setenv("TRIP_EVENTS_TOPIC", "")
+	t.Setenv("TRIP_COMMANDS_TOPIC", "")
+	t.Setenv("TRIP_COMMANDS_DLQ_TOPIC", "")
+	t.Setenv("CONSUMER_GROUP", "")
+	t.Setenv("WATCH_BUFFER_SIZE", "")
+	t.Setenv("KAFKA_PRODUCE_TIMEOUT", "")
 	t.Setenv("OTEL_SERVICE_NAME", "")
 	t.Setenv("OTEL_TRACES_SAMPLER", "")
 	t.Setenv(otelSemConvStabilityOptIn, "")
@@ -62,6 +71,24 @@ func TestLoadDefaults(t *testing.T) {
 	}
 	if cfg.PushHTTPURL != "http://localhost:8090" {
 		t.Fatalf("PUSH_HTTP_URL = %s", cfg.PushHTTPURL)
+	}
+	if cfg.PushGRPCAddr != "localhost:8091" {
+		t.Fatalf("PUSH_GRPC_ADDR = %s", cfg.PushGRPCAddr)
+	}
+	if cfg.GRPCAddr != ":9091" {
+		t.Fatalf("GRPC_ADDR = %s", cfg.GRPCAddr)
+	}
+	if len(cfg.BrokerBrokers) != 1 || cfg.BrokerBrokers[0] != "localhost:19092" {
+		t.Fatalf("BROKER_BROKERS = %v", cfg.BrokerBrokers)
+	}
+	if cfg.TripEventsTopic != "trip.events.v1" {
+		t.Fatalf("TRIP_EVENTS_TOPIC = %s", cfg.TripEventsTopic)
+	}
+	if cfg.ConsumerGroup != "trip-service" {
+		t.Fatalf("CONSUMER_GROUP = %s", cfg.ConsumerGroup)
+	}
+	if cfg.WatchBufferSize != 16 {
+		t.Fatalf("WATCH_BUFFER_SIZE = %d", cfg.WatchBufferSize)
 	}
 	if cfg.PushRequestTimeout != time.Second {
 		t.Fatalf("PUSH_REQUEST_TIMEOUT = %s", cfg.PushRequestTimeout)

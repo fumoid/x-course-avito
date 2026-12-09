@@ -28,7 +28,16 @@ const (
 	defaultPositionQueueSize     = "100"
 	defaultPositionScanBatchSize = "100"
 	defaultPushHTTPURL           = "http://localhost:8090"
+	defaultPushGRPCAddr          = "localhost:8091"
 	defaultPushRequestTimeout    = "1s"
+	defaultGRPCAddr              = ":9091"
+	defaultBrokerBrokers         = "localhost:19092"
+	defaultTripEventsTopic       = "trip.events.v1"
+	defaultTripCommandsTopic     = "trip.commands.v1"
+	defaultTripCommandsDLQTopic  = "trip.commands.v1.dlq"
+	defaultConsumerGroup         = "trip-service"
+	defaultWatchBufferSize       = "16"
+	defaultKafkaProduceTimeout   = "5s"
 	defaultOTELServiceName       = "trip-service"
 	defaultOTELProtocol          = "grpc"
 	defaultOTELSampler           = "parentbased_always_on"
@@ -58,7 +67,16 @@ type Config struct {
 	PositionQueueSize        int
 	PositionScanBatchSize    int
 	PushHTTPURL              string
+	PushGRPCAddr             string
 	PushRequestTimeout       time.Duration
+	GRPCAddr                 string
+	BrokerBrokers            []string
+	TripEventsTopic          string
+	TripCommandsTopic        string
+	TripCommandsDLQTopic     string
+	ConsumerGroup            string
+	WatchBufferSize          int
+	KafkaProduceTimeout      time.Duration
 	OTELServiceName          string
 	OTELExporterOTLPEndpoint string
 	OTELExporterOTLPProtocol string
@@ -139,6 +157,18 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	watchBuffer, err := positiveInt("WATCH_BUFFER_SIZE", defaultWatchBufferSize)
+	if err != nil {
+		return Config{}, err
+	}
+	produceTimeout, err := positiveDuration("KAFKA_PRODUCE_TIMEOUT", defaultKafkaProduceTimeout)
+	if err != nil {
+		return Config{}, err
+	}
+	brokers := splitComma(envOrDefault("BROKER_BROKERS", defaultBrokerBrokers))
+	if len(brokers) == 0 {
+		return Config{}, fmt.Errorf("BROKER_BROKERS must contain at least one broker")
+	}
 
 	maxConns, err := int32Env("DATABASE_MAX_CONNS", defaultDatabaseMaxConns, 1)
 	if err != nil {
@@ -175,7 +205,16 @@ func Load() (Config, error) {
 		PositionQueueSize:        queueSize,
 		PositionScanBatchSize:    scanBatch,
 		PushHTTPURL:              envOrDefault("PUSH_HTTP_URL", defaultPushHTTPURL),
+		PushGRPCAddr:             envOrDefault("PUSH_GRPC_ADDR", defaultPushGRPCAddr),
 		PushRequestTimeout:       pushTimeout,
+		GRPCAddr:                 envOrDefault("GRPC_ADDR", defaultGRPCAddr),
+		BrokerBrokers:            brokers,
+		TripEventsTopic:          envOrDefault("TRIP_EVENTS_TOPIC", defaultTripEventsTopic),
+		TripCommandsTopic:        envOrDefault("TRIP_COMMANDS_TOPIC", defaultTripCommandsTopic),
+		TripCommandsDLQTopic:     envOrDefault("TRIP_COMMANDS_DLQ_TOPIC", defaultTripCommandsDLQTopic),
+		ConsumerGroup:            envOrDefault("CONSUMER_GROUP", defaultConsumerGroup),
+		WatchBufferSize:          watchBuffer,
+		KafkaProduceTimeout:      produceTimeout,
 		OTELServiceName:          envOrDefault("OTEL_SERVICE_NAME", defaultOTELServiceName),
 		OTELExporterOTLPEndpoint: envOrDefault("OTEL_EXPORTER_OTLP_ENDPOINT", ""),
 		OTELExporterOTLPProtocol: strings.ToLower(envOrDefault("OTEL_EXPORTER_OTLP_PROTOCOL", defaultOTELProtocol)),
@@ -237,6 +276,18 @@ func enableHTTPRequestDuration() {
 	if strings.TrimSpace(os.Getenv(otelSemConvStabilityOptIn)) == "" {
 		_ = os.Setenv(otelSemConvStabilityOptIn, defaultOTELSemConvOptIn)
 	}
+}
+
+func splitComma(raw string) []string {
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
 }
 
 func validateLogLevel(level string) error {
